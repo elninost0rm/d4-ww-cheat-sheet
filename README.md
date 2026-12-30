@@ -12,18 +12,25 @@ eyes.
 ## How to use it
 
 - Double-click **`WW Cheat Sheet`** on the desktop, or run **`start_cheatsheet.bat`**.
-- It opens in the **top-left of the screen**, pinned above other windows — clear of the lower-right
-  inventory and character panels in Diablo IV.
+- It opens anchored at **0,0 — the very top-left corner of the screen**, pinned above other
+  windows, clear of the lower-right inventory and character panels in Diablo IV.
 - Hover an item in game, look at the matching card, press the hotkey when you are done.
 - **F10** (default, configurable) hides the sheet. Press **F10** again to bring it back. It comes
   back **without taking focus from the game**, so Diablo IV stays active and your character keeps
   moving/attacking only as before.
+- **A tray icon stays in the Windows notification area the whole time the app is running** — even
+  while the sheet is hidden, so you always know it is there.
+  - **Left-click** the tray icon: show / hide the sheet (same as F10).
+  - **Right-click** the tray icon: menu with **Show / hide sheet** and **Quit WW Cheat Sheet**.
+  - Hover the tray icon: tooltip reminds you which key toggles the sheet.
 - **Minimise** it to the taskbar with the normal title-bar button — it keeps running in the
-  background, and F10 still brings it back.
-- **Drag** it by the title bar if you want it somewhere else; the position is remembered.
-- **Close** (X) quits. There is no background process left behind.
+  background, and F10 or the tray icon still brings it back.
+- **Drag** it by the title bar if you want it somewhere else; the position is remembered from then
+  on (delete `config.json` to snap back to 0,0 on the next launch).
+- **Close** (X) quits and removes the tray icon. There is no background process left behind.
 - Click **Hide/Show  F10 ▾** in the top-right of the sheet to pick another key: F6–F11,
-  Ctrl+Alt+D or Ctrl+Shift+D. The choice is saved to `config.json` next to the app.
+  Ctrl+Alt+D or Ctrl+Shift+D. The choice is saved to `config.json` next to the app and the tray
+  menu label updates to match.
 
 ## What is on the sheet
 
@@ -84,7 +91,7 @@ the 12 pieces — appears on most cards even though it is not a global priority.
 
 | File | Purpose |
 | --- | --- |
-| `cheatsheet.py` | The Tk overlay: layout, global hotkey, hide/show, minimise, config. |
+| `cheatsheet.py` | The Tk overlay: layout, global hotkey, tray icon, hide/show, minimise, config. |
 | `sheet_data.py` | The scraped guide snapshot as plain data: 9 global priorities + 12 Equipment-tab pieces. |
 | `start_cheatsheet.bat` | Double-click launcher (uses `pythonw`, no console window). |
 | `assets/icon.ico` | Window / shortcut icon. |
@@ -101,8 +108,9 @@ python tests/test_cheatsheet.py
 ```
 
 Covers the 12 guide pieces, nine global priorities, top-four rows, tempers, Mythic order, the
-cumulative Maximum Life count (8 of 12), per-piece accent colours, config defaults/repair, and a
-layout smoke test (12 cards, 920 px wide, compact height, hotkey button present).
+cumulative Maximum Life count (8 of 12), per-piece accent colours, config defaults (F10, anchored
+at 0,0) and repair, tray icon registration / hotkey label sync / clean stop, and a layout smoke
+test (12 cards, 920 px wide, compact height, hotkey button present).
 
 ## Data source
 

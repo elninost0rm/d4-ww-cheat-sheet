@@ -45,7 +45,7 @@ TK_BINDS = {
     "Ctrl+Alt+D": "<Control-Alt-d>",
     "Ctrl+Shift+D": "<Control-Shift-d>",
 }
-DEFAULT_CONFIG = {"hotkey": "F10", "x": 12, "y": 12}
+DEFAULT_CONFIG = {"hotkey": "F10", "x": 0, "y": 0}
 
 # ----------------------------------------------------------------------------- palette
 BG = "#0c0a08"
@@ -170,6 +170,216 @@ class HotkeyManager:
             self.thread_id = None
 
 
+
+
+# ----------------------------------------------------------------------------- system tray
+class _GUID(ctypes.Structure):
+    _fields_ = [
+        ("Data1", wintypes.DWORD),
+        ("Data2", wintypes.WORD),
+        ("Data3", wintypes.WORD),
+        ("Data4", ctypes.c_ubyte * 8),
+    ]
+
+
+class _NOTIFYICONDATAW(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("hWnd", wintypes.HWND),
+        ("uID", wintypes.UINT),
+        ("uFlags", wintypes.UINT),
+        ("uCallbackMessage", wintypes.UINT),
+        ("hIcon", wintypes.HICON),
+        ("szTip", wintypes.WCHAR * 128),
+        ("dwState", wintypes.DWORD),
+        ("dwStateMask", wintypes.DWORD),
+        ("szInfo", wintypes.WCHAR * 256),
+        ("uTimeoutOrVersion", wintypes.UINT),
+        ("szInfoTitle", wintypes.WCHAR * 64),
+        ("dwInfoFlags", wintypes.DWORD),
+        ("guidItem", _GUID),
+        ("hBalloonIcon", wintypes.HICON),
+    ]
+
+
+class _WNDCLASSW(ctypes.Structure):
+    pass
+
+
+_WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+_WNDCLASSW._fields_ = [
+    ("style", wintypes.UINT),
+    ("lpfnWndProc", _WNDPROC),
+    ("cbClsExtra", ctypes.c_int),
+    ("cbWndExtra", ctypes.c_int),
+    ("hInstance", wintypes.HINSTANCE),
+    ("hIcon", wintypes.HICON),
+    ("hCursor", wintypes.HANDLE),
+    ("hbrBackground", wintypes.HBRUSH),
+    ("lpszMenuName", wintypes.LPCWSTR),
+    ("lpszClassName", wintypes.LPCWSTR),
+]
+
+
+class TrayIcon:
+    """Windows notification-area icon with a small menu, on its own message loop.
+
+    Left-click toggles the sheet; right-click offers "Show / hide sheet" and "Quit". The icon
+    stays in the tray the whole time the app runs, so a hidden sheet is never invisible/silent.
+    """
+
+    WM_TRAY = 0x8000 + 1
+    WM_LBUTTONUP = 0x0202
+    WM_LBUTTONDBLCLK = 0x0203
+    WM_RBUTTONUP = 0x0205
+
+    def __init__(self, events: queue.Queue, icon_path: Path, tooltip: str, toggle_label: str = "Show / hide sheet"):
+        self.events = events
+        self.icon_path = Path(icon_path)
+        self.tooltip = tooltip
+        self.toggle_label = toggle_label
+        self.thread: threading.Thread | None = None
+        self.thread_id: int | None = None
+        self.started = threading.Event()
+        self.ok = False
+        self._hwnd = None
+        self._nid = None
+        self._proc = None
+        self._class_name = "WWCheatSheetTrayClass"
+
+    def start(self) -> None:
+        if self.thread and self.thread.is_alive():
+            return
+        self.thread = threading.Thread(target=self._run, daemon=True, name="tray-icon")
+        self.thread.start()
+
+    def stop(self) -> None:
+        tid, self.thread_id = self.thread_id, None
+        if tid:
+            try:
+                ctypes.windll.user32.PostThreadMessageW(tid, 0x0012, 0, 0)  # WM_QUIT
+            except Exception:
+                pass
+        if self.thread and self.thread.is_alive():
+            self.thread.join(timeout=2.0)
+        self.thread = None
+
+    def _show_menu(self, hwnd: int) -> None:
+        user32 = ctypes.windll.user32
+        user32.CreatePopupMenu.restype = wintypes.HMENU
+        user32.AppendMenuW.argtypes = [wintypes.HMENU, wintypes.UINT, ctypes.c_size_t, wintypes.LPCWSTR]
+        user32.TrackPopupMenu.argtypes = [wintypes.HMENU, wintypes.UINT, ctypes.c_int, ctypes.c_int,
+                                          ctypes.c_int, wintypes.HWND, ctypes.c_void_p]
+        user32.TrackPopupMenu.restype = ctypes.c_size_t
+        user32.DestroyMenu.argtypes = [wintypes.HMENU]
+        menu = user32.CreatePopupMenu()
+        if not menu:
+            return
+        try:
+            user32.AppendMenuW(menu, 0x0000, 1, self.toggle_label)
+            user32.AppendMenuW(menu, 0x0800, 0, None)  # separator
+            user32.AppendMenuW(menu, 0x0000, 2, "Quit WW Cheat Sheet")
+            pt = wintypes.POINT()
+            user32.GetCursorPos(ctypes.byref(pt))
+            user32.SetForegroundWindow(hwnd)
+            cmd = user32.TrackPopupMenu(menu, 0x0000 | 0x0100 | 0x0002, pt.x, pt.y, 0, hwnd, None)
+            user32.PostMessageW(hwnd, 0, 0, 0)
+            if cmd == 1:
+                self.events.put(("tray_toggle", None))
+            elif cmd == 2:
+                self.events.put(("tray_quit", None))
+        finally:
+            user32.DestroyMenu(menu)
+
+    def _run(self) -> None:
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        hinst = kernel32.GetModuleHandleW(None)
+        self.thread_id = kernel32.GetCurrentThreadId()
+
+        def wndproc(hwnd, msg, wparam, lparam):
+            if msg == self.WM_TRAY:
+                if lparam in (self.WM_LBUTTONUP, self.WM_LBUTTONDBLCLK):
+                    self.events.put(("tray_toggle", None))
+                elif lparam == self.WM_RBUTTONUP:
+                    self._show_menu(hwnd)
+                return 0
+            return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+        self._proc = _WNDPROC(wndproc)
+        user32.DefWindowProcW.restype = ctypes.c_ssize_t
+        user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        wc = _WNDCLASSW()
+        wc.lpfnWndProc = self._proc
+        wc.hInstance = hinst
+        wc.lpszClassName = self._class_name
+        user32.RegisterClassW.argtypes = [ctypes.POINTER(_WNDCLASSW)]
+        user32.RegisterClassW.restype = wintypes.ATOM
+        user32.CreateWindowExW.restype = wintypes.HWND
+        user32.CreateWindowExW.argtypes = [
+            wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, ctypes.c_void_p,
+        ]
+        user32.LoadImageW.restype = wintypes.HANDLE
+        user32.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
+                                      ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        shell32 = ctypes.windll.shell32
+        shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(_NOTIFYICONDATAW)]
+        shell32.Shell_NotifyIconW.restype = wintypes.BOOL
+        user32.DestroyWindow.argtypes = [wintypes.HWND]
+        user32.UnregisterClassW.argtypes = [wintypes.LPCWSTR, wintypes.HINSTANCE]
+
+        try:
+            user32.RegisterClassW(ctypes.byref(wc))
+            hwnd = user32.CreateWindowExW(0, self._class_name, "WW Cheat Sheet Tray", 0, 0, 0, 0, 0,
+                                          None, None, hinst, None)
+            if not hwnd:
+                self.started.set()
+                return
+            self._hwnd = hwnd
+            cx = user32.GetSystemMetrics(49)  # SM_CXSMICON
+            cy = user32.GetSystemMetrics(50)  # SM_CYSMICON
+            hicon = None
+            if self.icon_path.exists():
+                hicon = user32.LoadImageW(None, str(self.icon_path), 1, cx or 16, cy or 16, 0x0010)  # IMAGE_ICON | LR_LOADFROMFILE
+            nid = _NOTIFYICONDATAW()
+            nid.cbSize = ctypes.sizeof(_NOTIFYICONDATAW)
+            nid.hWnd = hwnd
+            nid.uID = 1
+            nid.uFlags = 0x0001 | 0x0002 | 0x0004  # NIF_MESSAGE | NIF_ICON | NIF_TIP
+            nid.uCallbackMessage = self.WM_TRAY
+            nid.hIcon = hicon or 0
+            nid.szTip = (self.tooltip or "WW Cheat Sheet")[:127]
+            self.ok = bool(shell32.Shell_NotifyIconW(0, ctypes.byref(nid)))  # NIM_ADD
+            self._nid = nid
+            self.started.set()
+            msg = wintypes.MSG()
+            while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                user32.TranslateMessage(ctypes.byref(msg))
+                user32.DispatchMessageW(ctypes.byref(msg))
+        except Exception:
+            self.started.set()
+        finally:
+            try:
+                if self._nid is not None:
+                    ctypes.windll.shell32.Shell_NotifyIconW(2, ctypes.byref(self._nid))  # NIM_DELETE
+            except Exception:
+                pass
+            try:
+                if self._hwnd:
+                    user32.DestroyWindow(self._hwnd)
+            except Exception:
+                pass
+            try:
+                user32.UnregisterClassW(self._class_name, hinst)
+            except Exception:
+                pass
+            self._hwnd = None
+            self._nid = None
+            self.thread_id = None
+
+
 # ----------------------------------------------------------------------------- app
 class CheatSheetApp:
     def __init__(self, root: tk.Tk):
@@ -177,6 +387,9 @@ class CheatSheetApp:
         self.cfg = load_config()
         self.events: queue.Queue = queue.Queue()
         self.hotkeys = HotkeyManager(self.events)
+        self.tray = TrayIcon(self.events, ICON_PATH,
+                             f"WW Cheat Sheet — {self.cfg['hotkey']} shows / hides the sheet",
+                             f"Show / hide sheet  ({self.cfg['hotkey']})")
         self.hotkey_ok = False
         self.visible = True
         self.width = 920
@@ -187,7 +400,8 @@ class CheatSheetApp:
         self._finish_geometry()
         self._bind_hotkeys()
         self.hotkeys.register(self.cfg["hotkey"])
-        self.root.after(40, self._poll_events)
+        self.tray.start()
+        self._poll_id = self.root.after(40, self._poll_events)
 
     # ------------------------------------------------------------------ window
     def _setup_window(self) -> None:
@@ -431,6 +645,8 @@ class CheatSheetApp:
         self.cfg["hotkey"] = name
         save_config(self.cfg)
         self.key_btn.configure(text=f"Hide/Show  {name}  ▾")
+        self.tray.toggle_label = f"Show / hide sheet  ({name})"
+        self.tray.tooltip = f"WW Cheat Sheet — {name} shows / hides the sheet"
         self.hotkeys.register(name)
         self._update_status()
 
@@ -440,13 +656,17 @@ class CheatSheetApp:
                 kind, payload = self.events.get_nowait()
                 if kind == "hotkey":
                     self.toggle()
+                elif kind == "tray_toggle":
+                    self.toggle()
+                elif kind == "tray_quit":
+                    self.on_close()
                 elif kind == "hotkey_reg":
                     _name, ok = payload
                     self.hotkey_ok = bool(ok)
                     self._update_status()
         except queue.Empty:
             pass
-        self.root.after(35, self._poll_events)
+        self._poll_id = self.root.after(35, self._poll_events)
 
     def _is_showing(self) -> bool:
         try:
@@ -490,12 +710,22 @@ class CheatSheetApp:
     # ------------------------------------------------------------------ shutdown
     def on_close(self) -> None:
         try:
+            if getattr(self, "_poll_id", None):
+                self.root.after_cancel(self._poll_id)
+                self._poll_id = None
+        except Exception:
+            pass
+        try:
             self._remember_position()
             save_config(self.cfg)
         except Exception:
             pass
         try:
             self.hotkeys.unregister()
+        except Exception:
+            pass
+        try:
+            self.tray.stop()
         except Exception:
             pass
         try:

@@ -72,7 +72,7 @@ def check_config_defaults():
             cheatsheet.CONFIG_PATH = Path(tmp) / "config.json"
             cfg = cheatsheet.load_config()
             assert cfg["hotkey"] == "F10", cfg
-            assert cfg["x"] == 12 and cfg["y"] == 12, cfg
+            assert cfg["x"] == 0 and cfg["y"] == 0, "the sheet should anchor to the top-left corner on launch"
             cfg["hotkey"] = "F8"
             cfg["x"] = 300
             cheatsheet.save_config(cfg)
@@ -81,6 +81,34 @@ def check_config_defaults():
             (Path(tmp) / "config.json").write_text('{"hotkey": "NotAKey"}', encoding="utf-8")
             fixed = cheatsheet.load_config()
             assert fixed["hotkey"] == "F10", fixed
+    finally:
+        cheatsheet.CONFIG_PATH = old
+
+
+def check_tray_icon():
+    import tkinter as tk
+
+    old = cheatsheet.CONFIG_PATH
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            cheatsheet.CONFIG_PATH = Path(tmp) / "config.json"
+            root = tk.Tk()
+            root.withdraw()
+            try:
+                app = cheatsheet.CheatSheetApp(root)
+                assert app.tray.started.wait(4), "tray icon thread should start"
+                assert app.tray.ok, "Shell_NotifyIcon should register the tray icon"
+                label = app.tray.toggle_label
+                assert "F10" in label, label
+                app.change_hotkey("F9")
+                assert "F9" in app.tray.toggle_label and "F9" in app.tray.tooltip, app.tray.toggle_label
+                app.on_close()
+                assert app.tray.thread is None, "tray icon thread should stop on close"
+            finally:
+                try:
+                    root.destroy()
+                except Exception:
+                    pass
     finally:
         cheatsheet.CONFIG_PATH = old
 
@@ -116,7 +144,8 @@ def main():
     test("data holds 9 global priorities and 12 guide pieces with top four, unique and temper rows", check_data)
     test("Maximum Life is a top-four roll on 8 of 12 pieces", check_life_is_shared_across_slots)
     test("every piece has its own accent colour", check_accents)
-    test("config defaults to F10, top-left, and repairs invalid values", check_config_defaults)
+    test("config defaults to F10, anchors to 0,0, and repairs invalid values", check_config_defaults)
+    test("tray icon registers on start, follows hotkey changes and stops on close", check_tray_icon)
     test("the window builds 12 cards, stays compact and shows the hotkey button", check_layout_smoke)
     print(f"\n{passed} checks passed.")
 
