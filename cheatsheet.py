@@ -392,6 +392,8 @@ class CheatSheetApp:
                              f"Show / hide sheet  ({self.cfg['hotkey']})")
         self.hotkey_ok = False
         self.visible = True
+        self._cloaked = False
+        self._win32_hidden = False
         self.width = 920
         self.card_frames: list[tk.Frame] = []
 
@@ -672,6 +674,8 @@ class CheatSheetApp:
         try:
             user32 = ctypes.windll.user32
             hwnd = self._hwnd()
+            if self._cloaked or self._win32_hidden:
+                return False
             return bool(user32.IsWindowVisible(hwnd)) and not bool(user32.IsIconic(hwnd))
         except Exception:
             return self.visible
@@ -682,23 +686,115 @@ class CheatSheetApp:
         else:
             self.show_sheet()
 
-    def hide_sheet(self) -> None:
-        # Win32 SW_HIDE: the window disappears from the screen without touching the taskbar or
-        # stealing focus from Diablo IV.
+    def _set_cloaked(self, on: bool) -> bool:
+        """DWM cloak: makes the window invisible and click-through without destroying its painted
+        surface, so uncloaking is instant and does not flash white like hide/show does."""
         try:
-            ctypes.windll.user32.ShowWindow(self._hwnd(), 0)  # SW_HIDE
-            self.root.update_idletasks()
+            value = ctypes.c_int(1 if on else 0)
+            res = ctypes.windll.dwmapi.DwmSetWindowAttribute(self._hwnd(), 13, ctypes.byref(value),
+                                                              ctypes.sizeof(value))
+            return res == 0
         except Exception:
-            self.root.withdraw()
+            return False
+
+    def _is_foreground(self) -> bool:
+        try:
+            return ctypes.windll.user32.GetForegroundWindow() == self._hwnd()
+        except Exception:
+            return False
+
+    def _focus_fallback(self) -> int:
+        """Pick a window to hand focus to when the sheet is hidden while it is the active window."""
+        user32 = ctypes.windll.user32
+        mine = self._hwnd()
+        found = []
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+        def cb(h, _l):
+            if h != mine and user32.IsWindowVisible(h) and not user32.IsIconic(h):
+                buf = ctypes.create_unicode_buffer(256)
+                user32.GetWindowTextW(h, buf, 256)
+                if "diablo" in buf.value.lower():
+                    found.append(h)
+            return True
+
+        try:
+            user32.EnumWindows(cb, 0)
+        except Exception:
+            pass
+        if found:
+            return found[0]
+        try:
+            h = user32.GetWindow(mine, 2)  # GW_HWNDNEXT: next window below ours in z-order
+            for _ in range(64):
+                if not h:
+                    break
+                cls = ctypes.create_unicode_buffer(128)
+                user32.GetClassNameW(h, cls, 128)
+                if (h != mine and user32.IsWindowVisible(h) and not user32.IsIconic(h)
+                        and cls.value != "WWCheatSheetTrayClass"):
+                    buf = ctypes.create_unicode_buffer(256)
+                    user32.GetWindowTextW(h, buf, 256)
+                    if buf.value:
+                        return h
+                h = user32.GetWindow(h, 2)
+        except Exception:
+            pass
+        return 0
+
+    def _handoff_focus(self) -> None:
+        try:
+            user32 = ctypes.windll.user32
+            if user32.GetForegroundWindow() != self._hwnd():
+                return
+            target = self._focus_fallback()
+            if not target:
+                return
+            user32.SetForegroundWindow(target)
+            if user32.GetForegroundWindow() == self._hwnd():
+                # Foreground lock: a synthetic Alt tap unlocks SetForegroundWindow.
+                user32.keybd_event(0x12, 0, 0, 0)
+                user32.SetForegroundWindow(target)
+                user32.keybd_event(0x12, 0, 2, 0)
+        except Exception:
+            pass
+
+    def hide_sheet(self) -> None:
+        hwnd = self._hwnd()
+        if self._cloaked or self._win32_hidden:
+            self.visible = False
+            return
+        was_foreground = self._is_foreground()
+        if self._set_cloaked(True):
+            # The painted surface stays intact, so showing again is a single DWM uncloak instead
+            # of a full Tk repaint (which used to flash white for a moment).
+            self._cloaked = True
+            self._win32_hidden = False
+            if was_foreground:
+                self._handoff_focus()
+        else:
+            # Fallback for systems without DWM composition.
+            try:
+                ctypes.windll.user32.ShowWindow(hwnd, 0)  # SW_HIDE
+                self.root.update_idletasks()
+            except Exception:
+                self.root.withdraw()
+            self._cloaked = False
+            self._win32_hidden = True
         self.visible = False
 
     def show_sheet(self) -> None:
-        # SW_SHOWNOACTIVATE brings the sheet back (also from minimized) without activating it, so
-        # the game keeps keyboard focus while the sheet sits on top.
+        # Uncloak / restore without activating the sheet, so the game keeps keyboard focus while
+        # the sheet sits on top.
         try:
             user32 = ctypes.windll.user32
             hwnd = self._hwnd()
-            user32.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
+            if self._win32_hidden or user32.IsIconic(hwnd):
+                user32.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE restores minimized without focus
+            if self._cloaked:
+                self._set_cloaked(False)
+                self._cloaked = False
+            self._win32_hidden = False
             user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # TOPMOST, NOSIZE|NOMOVE|NOACTIVATE
             self.root.update_idletasks()
         except Exception:

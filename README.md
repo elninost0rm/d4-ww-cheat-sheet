@@ -32,6 +32,18 @@ eyes.
   Ctrl+Alt+D or Ctrl+Shift+D. The choice is saved to `config.json` next to the app and the tray
   menu label updates to match.
 
+## Why showing it is instant
+
+The sheet is painted once. Hiding via F10 **cloaks** the window with the Windows Desktop Window
+Manager (`DwmSetWindowAttribute` `DWMWA_CLOAK`) instead of unmapping it. The painted surface stays
+intact, so pressing F10 again is a single uncloak: the sheet is back in the same frame, with no
+white erase/repaint flash and no focus change. A cloaked window is click-through and out of the
+taskbar/Alt-Tab while hidden.
+
+If the sheet happened to be the active window when you hide it (for example right after dragging
+it), focus is handed to Diablo IV if it is open, otherwise to the next window in the z-order. On
+systems without DWM composition it falls back to the old Win32 hide/show.
+
 ## What is on the sheet
 
 ### Global Stat Priorities (any slot)

@@ -139,6 +139,35 @@ def check_layout_smoke():
         cheatsheet.CONFIG_PATH = old
 
 
+def check_hide_show_is_instant_cloak():
+    import tkinter as tk
+
+    old = cheatsheet.CONFIG_PATH
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            cheatsheet.CONFIG_PATH = Path(tmp) / "config.json"
+            root = tk.Tk()
+            try:
+                app = cheatsheet.CheatSheetApp(root)
+                root.update()
+                assert app._is_showing(), "sheet should start visible"
+                app.hide_sheet()
+                root.update()
+                assert not app._is_showing(), "hidden sheet should not count as showing"
+                assert app._cloaked, "hide should use DWM cloaking so the painted surface survives"
+                app.show_sheet()
+                root.update()
+                assert app._is_showing() and not app._cloaked, "show should simply uncloak"
+                app.on_close()
+            finally:
+                try:
+                    root.destroy()
+                except Exception:
+                    pass
+    finally:
+        cheatsheet.CONFIG_PATH = old
+
+
 def main():
     print("WW Cheat Sheet")
     test("data holds 9 global priorities and 12 guide pieces with top four, unique and temper rows", check_data)
@@ -147,6 +176,7 @@ def main():
     test("config defaults to F10, anchors to 0,0, and repairs invalid values", check_config_defaults)
     test("tray icon registers on start, follows hotkey changes and stops on close", check_tray_icon)
     test("the window builds 12 cards, stays compact and shows the hotkey button", check_layout_smoke)
+    test("hide/show cloaks the window instead of unmapping it (no white repaint flash)", check_hide_show_is_instant_cloak)
     print(f"\n{passed} checks passed.")
 
 
