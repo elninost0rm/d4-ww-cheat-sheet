@@ -26,6 +26,18 @@ def test(name, fn):
         raise
 
 
+def make_offscreen_app():
+    """Build the real app on a window parked far off-screen so tests never pop up or flash."""
+    import tkinter as tk
+
+    root = tk.Tk()
+    app = cheatsheet.CheatSheetApp(root, show=False)
+    root.geometry(f"{app.width}x{app.height}+-4000+-4000")
+    root.deiconify()
+    root.update()
+    return root, app
+
+
 def check_data():
     items = DATA["items"]
     priorities = DATA["priorities"]
@@ -43,6 +55,7 @@ def check_data():
         assert [r["rank"] for r in numbered[:4]] == [1, 2, 3, 4], (it["id"], numbered)
         assert all(r["label"] for r in rows), it["id"]
         assert it["temper"] and it["temper"]["label"], it["id"]
+        assert sum(1 for r in rows if r.get("mw")) == 1, (it["id"], "one masterworked stat per piece")
     mythics = {it["id"]: it["mythicOrder"] for it in items if it.get("mythicOrder")}
     assert mythics == {"gohrs": 1, "ramaladni": 2, "tuskhelm": 3, "tibaults": 4}, mythics
 
@@ -98,7 +111,7 @@ def check_tray_icon():
             root = tk.Tk()
             root.withdraw()
             try:
-                app = cheatsheet.CheatSheetApp(root)
+                app = cheatsheet.CheatSheetApp(root, show=False)
                 assert app.tray.started.wait(4), "tray icon thread should start"
                 assert app.tray.ok, "Shell_NotifyIcon should register the tray icon"
                 label = app.tray.toggle_label
@@ -126,12 +139,18 @@ def check_layout_smoke():
             root = tk.Tk()
             root.withdraw()
             try:
-                app = cheatsheet.CheatSheetApp(root)
+                app = cheatsheet.CheatSheetApp(root, show=False)
                 root.update_idletasks()
                 assert len(app.card_frames) == 12, len(app.card_frames)
                 assert app.width == 920, app.width
                 assert 560 <= app.height <= 700, f"sheet height {app.height} should stay compact"
                 assert app.key_btn.cget("text").startswith("Hide/Show  F10"), app.key_btn.cget("text")
+                # Every card shows exactly one boxed "M" masterwork marker next to its stat,
+                # and no far-right arrow markers remain.
+                for iid, styles in app._card_style.items():
+                    texts = [w.cget("text") for w, _n, _d in styles if isinstance(w, tk.Label)]
+                    assert texts.count("M") == 1, (iid, texts.count("M"))
+                    assert "↑" not in texts, iid
                 app.on_close()
             finally:
                 try:
@@ -149,11 +168,9 @@ def check_hide_show_is_instant_cloak():
     try:
         with tempfile.TemporaryDirectory() as tmp:
             cheatsheet.CONFIG_PATH = Path(tmp) / "config.json"
-            root = tk.Tk()
+            root, app = make_offscreen_app()
             try:
-                app = cheatsheet.CheatSheetApp(root)
-                root.update()
-                assert app._is_showing(), "sheet should start visible"
+                assert app._is_showing(), "sheet should start visible (off-screen in tests)"
                 calls = []
                 orig_add, orig_delete = app.taskbar.add, app.taskbar.delete
                 app.taskbar.add = lambda hwnd: (calls.append("add"), orig_add(hwnd))[1]
@@ -187,10 +204,8 @@ def check_matched_toggle_and_persistence():
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "config.json"
             cheatsheet.CONFIG_PATH = cfg_path
-            root = tk.Tk()
+            root, app = make_offscreen_app()
             try:
-                app = cheatsheet.CheatSheetApp(root)
-                root.update()
                 # A real click on a label inside the Gloves card marks the card matched.
                 label = next(w for w, n, d in app._card_style["gohrs"]
                              if isinstance(w, tk.Label) and w.cget("text") == "Critical Strike Chance")
@@ -215,10 +230,8 @@ def check_matched_toggle_and_persistence():
                 except Exception:
                     pass
             # Reopen the app on the same config: the matched slot persists and is drawn green.
-            root2 = tk.Tk()
+            root2, app2 = make_offscreen_app()
             try:
-                app2 = cheatsheet.CheatSheetApp(root2)
-                root2.update()
                 assert app2.matched == {"tuskhelm"}, app2.matched
                 first_card = app2.card_frames[0]
                 assert first_card.cget("bg") == cheatsheet.MATCH_BG, "restored card should start matched"
@@ -226,6 +239,41 @@ def check_matched_toggle_and_persistence():
             finally:
                 try:
                     root2.destroy()
+                except Exception:
+                    pass
+    finally:
+        cheatsheet.CONFIG_PATH = old
+
+
+def check_masterwork_markers():
+    import tkinter as tk
+
+    old = cheatsheet.CONFIG_PATH
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            cheatsheet.CONFIG_PATH = Path(tmp) / "config.json"
+            root = tk.Tk()
+            root.withdraw()
+            try:
+                app = cheatsheet.CheatSheetApp(root, show=False)
+                root.update_idletasks()
+                for iid, styles in app._card_style.items():
+                    labels = [w for w, _n, _d in styles if isinstance(w, tk.Label)]
+                    m_widgets = [w for w in labels if w.cget("text") == "M"]
+                    assert len(m_widgets) == 1, (iid, len(m_widgets))
+                    marker = m_widgets[0]
+                    assert int(marker.cget("highlightthickness")) == 1, "M sits inside a square border"
+                    assert str(marker.pack_info().get("side")) == "left", "M is packed next to the stat"
+                    assert all(w.cget("text") != "↑" for w in labels), "old far-right arrow must be gone"
+                # On Gloves the M belongs directly after Vulnerable Damage Mult.
+                labels = [w for w, _n, _d in app._card_style["gohrs"] if isinstance(w, tk.Label)]
+                texts = [w.cget("text") for w in labels]
+                idx = texts.index("Vulnerable Damage Mult")
+                assert texts[idx + 1] == "M", texts[idx:idx + 3]
+                app.on_close()
+            finally:
+                try:
+                    root.destroy()
                 except Exception:
                     pass
     finally:
@@ -242,6 +290,7 @@ def main():
     test("the window builds 12 cards, stays compact and shows the hotkey button", check_layout_smoke)
     test("hide/show cloaks (no white flash) and drops/restores the taskbar button", check_hide_show_is_instant_cloak)
     test("clicking a card marks it matched (solid green), toggles off, and persists in config", check_matched_toggle_and_persistence)
+    test("every card has one boxed M masterwork marker next to its stat (no far-right arrows)", check_masterwork_markers)
     print(f"\n{passed} checks passed.")
 
 

@@ -77,23 +77,24 @@ Nine character-level targets, in the guide's order:
 ### Per-piece priorities
 
 Each piece on the Equipment tab gets its own colour-coded card. The numbered rows 1–4 are the
-guide's **needed** stats for that slot; `↑` marks the guide's masterwork priority. Rows 5+ are
+guide's **needed** stats for that slot; a small boxed **M** sits directly after the stat the guide
+marks as its masterwork priority. Rows 5+ are
 secondary/dimmed. `★` is the item's unique effect. `T` is the recommended temper.
 
 | Slot | Guide item | 1–4 (top four) | 5+ / unique | Temper (T) |
 | --- | --- | --- | --- | --- |
-| **Helm** | Tuskhelm of Joritz | Cooldown Reduction ↑, Maximum Resource, Strength, Maximum Life | Unique Effect | Armor |
-| **Chest** | Heavenly Strength | Maximum Resource ↑, Strength, Maximum Life, Armor | — | Maximum Life |
-| **Gloves** | Gohr's Grips | Critical Strike Chance, Vulnerable Damage Mult ↑, Crit Damage Mult, Ranks to Whirlwind | Unique Effect | Critical Strike Damage |
-| **Pants** | Tibault's Will | Strength ↑, Maximum Life, Armor, Fury Regeneration | Physical Resistance, Unique Effect | Maximum Life |
-| **Boots** | Earthstriker's | Strength ↑, Movement Speed, Fury Regeneration, Maximum Life | — | Movement Speed |
-| **Amulet** | Crushing | Cooldown Reduction, Vulnerable Damage Mult ↑, Critical Strike Chance, Crit Damage Mult | Physical Damage Mult, Strength | Cooldown Reduction |
-| **Left Ring** | Warpath | Cooldown Reduction ↑, Vulnerable Damage Mult, Crit Damage Mult, Attack Speed | — | Cooldown Reduction |
-| **Right Ring** | Elemental Fate | Cooldown Reduction ↑, Vulnerable Damage Mult, Crit Damage Mult, Attack Speed | Strength | Cooldown Reduction |
-| **2H Mace** | Channeling | Crit Damage Mult ↑, Weapon Damage, Strength, Maximum Life | — | Critical Strike Chance |
-| **2H Sword** | The Grandfather | Critical Strike Chance ↑, Strength, Maximum Life, Crit Damage Mult | Unique Effect | Critical Strike Chance |
-| **Main Hand** | Ramaladni's | Crit Damage Mult ↑, Maximum Resource, Strength, Maximum Life | Physical Damage Mult, All Damage Mult, Unique Effect | Critical Strike Chance |
-| **Off Hand** | Heavy Hitting | Crit Damage Mult ↑, Strength, Maximum Life, Physical Damage Mult | — | Critical Strike Chance |
+| **Helm** | Tuskhelm of Joritz | Cooldown Reduction [M], Maximum Resource, Strength, Maximum Life | Unique Effect | Armor |
+| **Chest** | Heavenly Strength | Maximum Resource [M], Strength, Maximum Life, Armor | — | Maximum Life |
+| **Gloves** | Gohr's Grips | Critical Strike Chance, Vulnerable Damage Mult [M], Crit Damage Mult, Ranks to Whirlwind | Unique Effect | Critical Strike Damage |
+| **Pants** | Tibault's Will | Strength [M], Maximum Life, Armor, Fury Regeneration | Physical Resistance, Unique Effect | Maximum Life |
+| **Boots** | Earthstriker's | Strength [M], Movement Speed, Fury Regeneration, Maximum Life | — | Movement Speed |
+| **Amulet** | Crushing | Cooldown Reduction, Vulnerable Damage Mult [M], Critical Strike Chance, Crit Damage Mult | Physical Damage Mult, Strength | Cooldown Reduction |
+| **Left Ring** | Warpath | Cooldown Reduction [M], Vulnerable Damage Mult, Crit Damage Mult, Attack Speed | — | Cooldown Reduction |
+| **Right Ring** | Elemental Fate | Cooldown Reduction [M], Vulnerable Damage Mult, Crit Damage Mult, Attack Speed | Strength | Cooldown Reduction |
+| **2H Mace** | Channeling | Crit Damage Mult [M], Weapon Damage, Strength, Maximum Life | — | Critical Strike Chance |
+| **2H Sword** | The Grandfather | Critical Strike Chance [M], Strength, Maximum Life, Crit Damage Mult | Unique Effect | Critical Strike Chance |
+| **Main Hand** | Ramaladni's | Crit Damage Mult [M], Maximum Resource, Strength, Maximum Life | Physical Damage Mult, All Damage Mult, Unique Effect | Critical Strike Chance |
+| **Off Hand** | Heavy Hitting | Crit Damage Mult [M], Strength, Maximum Life, Physical Damage Mult | — | Critical Strike Chance |
 
 The sheet does not print the global list again on each card: **any** of the nine global priorities
 counts anywhere, and the numbered card adds what that slot wants on top (Maximum Life, Armor, Fury
@@ -107,6 +108,8 @@ the 12 pieces — appears on most cards even though it is not a global priority.
   green, Amulet teal, Left Ring pink, Right Ring orchid, weapons orange/gold.
 - **Bright rows with coloured number badges** = the top four you want on that piece.
 - **Dim grey rows** = listed lower (#5+) or the unique effect — nice to have, not the target.
+- **A small boxed `M` directly after a stat** = that stat is the guide's masterwork priority for
+  this piece.
 - **Amber `T` row** = what to put in the tempered slot.
 - **Purple `MYTHIC #n`** = one of the four Mythic priority items (1 Gohr's, 2 Ramaladni's,
   3 Tuskhelm, 4 Tibault's).
@@ -135,7 +138,8 @@ cd "C:\WW Cheat Sheet"
 python tests/test_cheatsheet.py
 ```
 
-Covers the 12 guide pieces, nine global priorities, top-four rows, tempers, Mythic order, the
+Covers the 12 guide pieces, nine global priorities, top-four rows, boxed M masterwork markers,
+tempers, Mythic order, the
 cumulative Maximum Life count (8 of 12), per-piece accent colours, config defaults (F10, anchored
 at 0,0) and repair, tray icon registration / hotkey label sync / clean stop, and a layout smoke
 test (12 cards, 920 px wide, compact height, hotkey button present). The hide/show check asserts

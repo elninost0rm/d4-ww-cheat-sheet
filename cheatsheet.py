@@ -450,8 +450,13 @@ class TaskbarList:
 
 # ----------------------------------------------------------------------------- app
 class CheatSheetApp:
-    def __init__(self, root: tk.Tk):
+    def __init__(self, root: tk.Tk, show: bool = True):
         self.root = root
+        self._start_hidden = not show
+        if not show:
+            # Tests build the real widget tree (and can even map it off-screen) without the
+            # window ever flashing on the desktop.
+            self.root.withdraw()
         self.cfg = load_config()
         self.events: queue.Queue = queue.Queue()
         self.hotkeys = HotkeyManager(self.events)
@@ -714,9 +719,14 @@ class CheatSheetApp:
         label.pack(side="left", padx=(6, 0))
         self._reg(label, {"bg": CARD, "fg": label_fg}, {"bg": MATCH_BG, "fg": MATCH_TEXT})
         if row.get("mw"):
-            mw = tk.Label(r, text="↑", font=(F_BOLD, 8), bd=0, pady=0)
-            mw.pack(side="right", padx=(0, 2))
-            self._reg(mw, {"bg": CARD, "fg": accent if top4 else MUTED}, {"bg": MATCH_BG, "fg": MATCH_TEXT})
+            # Masterwork marker: a small boxed capital M directly after the stat name.
+            mcol = accent if top4 else MUTED
+            mw = tk.Label(r, text="M", font=(F_BOLD, 7), padx=2, pady=0, bd=0,
+                          highlightthickness=1, highlightbackground=mcol, highlightcolor=mcol)
+            mw.pack(side="left", padx=(4, 0))
+            self._reg(mw, {"bg": CARD, "fg": mcol, "highlightbackground": mcol, "highlightcolor": mcol},
+                      {"bg": MATCH_BG, "fg": MATCH_TEXT,
+                       "highlightbackground": MATCH_TEXT, "highlightcolor": MATCH_TEXT})
 
     def _apply_matched(self, iid: str, on: bool) -> None:
         for widget, normal, done in self._card_style.get(iid, []):
@@ -743,7 +753,7 @@ class CheatSheetApp:
         foot.pack(fill="x", pady=(3, 0))
         self.status = tk.Label(foot, text="", bg=BG, fg=FAINT, font=(F_UI, 8), anchor="w")
         self.status.pack(side="left")
-        tk.Label(foot, text="✓ = matched  ·  ↑ masterwork  ·  ★ unique  ·  T temper",
+        tk.Label(foot, text="✓ = matched  ·  M = masterwork  ·  ★ unique  ·  T temper",
                  bg=BG, fg=FAINT, font=(F_UI, 8)).pack(side="right")
         self._update_status()
 
