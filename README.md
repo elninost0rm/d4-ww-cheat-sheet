@@ -23,8 +23,11 @@ eyes.
   - **Left-click** the tray icon: show / hide the sheet (same as F10).
   - **Right-click** the tray icon: menu with **Show / hide sheet** and **Quit WW Cheat Sheet**.
   - Hover the tray icon: tooltip reminds you which key toggles the sheet.
-- **Minimise** it to the taskbar with the normal title-bar button — it keeps running in the
-  background, and F10 or the tray icon still brings it back.
+- **While hidden with F10 the tray icon is the only entry**: the taskbar button is removed too, so
+  you do not get a second, useless taskbar button for a sheet you cannot see. Showing the sheet
+  again brings its taskbar button back.
+- **Minimise** it to the taskbar with the normal title-bar button while the sheet is visible — it
+  keeps running in the background, and F10 or the tray icon still brings it back.
 - **Drag** it by the title bar if you want it somewhere else; the position is remembered from then
   on (delete `config.json` to snap back to 0,0 on the next launch).
 - **Close** (X) quits and removes the tray icon. There is no background process left behind.
@@ -37,8 +40,13 @@ eyes.
 The sheet is painted once. Hiding via F10 **cloaks** the window with the Windows Desktop Window
 Manager (`DwmSetWindowAttribute` `DWMWA_CLOAK`) instead of unmapping it. The painted surface stays
 intact, so pressing F10 again is a single uncloak: the sheet is back in the same frame, with no
-white erase/repaint flash and no focus change. A cloaked window is click-through and out of the
-taskbar/Alt-Tab while hidden.
+white erase/repaint flash and no focus change. A cloaked window is click-through and out of
+Alt-Tab / the taskbar's window list while hidden.
+
+Because a cloaked window still counts as a normal app window, the scanner also calls
+`ITaskbarList::DeleteTab` when hiding, which removes the taskbar button outright — so a hidden
+sheet is **only** the tray icon. `ITaskbarList::AddTab` puts the taskbar button back when the sheet
+is shown again (so minimise-to-taskbar still works when it is visible).
 
 If the sheet happened to be the active window when you hide it (for example right after dragging
 it), focus is handed to Diablo IV if it is open, otherwise to the next window in the z-order. On
@@ -103,7 +111,7 @@ the 12 pieces — appears on most cards even though it is not a global priority.
 
 | File | Purpose |
 | --- | --- |
-| `cheatsheet.py` | The Tk overlay: layout, global hotkey, tray icon, hide/show, minimise, config. |
+| `cheatsheet.py` | The Tk overlay: layout, global hotkey, tray icon, taskbar-button handling, hide/show, minimise, config. |
 | `sheet_data.py` | The scraped guide snapshot as plain data: 9 global priorities + 12 Equipment-tab pieces. |
 | `start_cheatsheet.bat` | Double-click launcher (uses `pythonw`, no console window). |
 | `assets/icon.ico` | Window / shortcut icon. |
@@ -122,7 +130,9 @@ python tests/test_cheatsheet.py
 Covers the 12 guide pieces, nine global priorities, top-four rows, tempers, Mythic order, the
 cumulative Maximum Life count (8 of 12), per-piece accent colours, config defaults (F10, anchored
 at 0,0) and repair, tray icon registration / hotkey label sync / clean stop, and a layout smoke
-test (12 cards, 920 px wide, compact height, hotkey button present).
+test (12 cards, 920 px wide, compact height, hotkey button present). The hide/show check asserts
+the window is cloaked (no repaint flash) and that hiding removes the taskbar button
+(`ITaskbarList::DeleteTab`) while showing adds it back.
 
 ## Data source
 

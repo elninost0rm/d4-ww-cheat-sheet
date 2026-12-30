@@ -380,6 +380,62 @@ class TrayIcon:
             self.thread_id = None
 
 
+
+
+class TaskbarList:
+    """Minimal ITaskbarList wrapper: add/remove this window's taskbar button on demand.
+
+    Hiding via DWM cloak leaves the window classed as a normal app, so Windows keeps its taskbar
+    button. DeleteTab() removes that button while the sheet is hidden (tray icon only); AddTab()
+    brings it back when the sheet is shown so it can still be minimised to the taskbar.
+    """
+
+    _CLSID = _GUID(0x56FDF344, 0xFD6D, 0x11D0, (ctypes.c_ubyte * 8)(0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90))
+    _IID = _GUID(0x56FDF342, 0xFD6D, 0x11D0, (ctypes.c_ubyte * 8)(0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90))
+
+    def __init__(self):
+        self.ptr = None
+        self._vt = None
+        self._punk = None
+        try:
+            ole32 = ctypes.windll.ole32
+            ole32.CoInitializeEx(None, 2)  # COINIT_APARTMENTTHREADED; an existing mode is fine
+            ole32.CoCreateInstance.argtypes = [
+                ctypes.POINTER(_GUID), ctypes.c_void_p, wintypes.DWORD,
+                ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p),
+            ]
+            ole32.CoCreateInstance.restype = ctypes.c_long
+            punk = ctypes.c_void_p()
+            hr = ole32.CoCreateInstance(ctypes.byref(self._CLSID), None, 1, ctypes.byref(self._IID), ctypes.byref(punk))
+            if hr != 0 or not punk.value:
+                return
+            self._punk = punk
+            self.ptr = punk.value
+            self._vt = ctypes.cast(punk, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+            hr_init = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p)(self._vt[3])  # HrInit
+            if hr_init(self.ptr) != 0:
+                self.ptr = None
+                self._vt = None
+        except Exception:
+            self.ptr = None
+            self._vt = None
+
+    def _call(self, index: int, hwnd: int) -> bool:
+        if not self.ptr or self._vt is None:
+            return False
+        try:
+            fn = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wintypes.HWND)(self._vt[index])
+            return fn(self.ptr, hwnd) == 0
+        except Exception:
+            return False
+
+    def add(self, hwnd: int) -> bool:
+        return self._call(4, hwnd)  # ITaskbarList::AddTab
+
+    def delete(self, hwnd: int) -> bool:
+        return self._call(5, hwnd)  # ITaskbarList::DeleteTab
+
+
 # ----------------------------------------------------------------------------- app
 class CheatSheetApp:
     def __init__(self, root: tk.Tk):
@@ -390,6 +446,7 @@ class CheatSheetApp:
         self.tray = TrayIcon(self.events, ICON_PATH,
                              f"WW Cheat Sheet — {self.cfg['hotkey']} shows / hides the sheet",
                              f"Show / hide sheet  ({self.cfg['hotkey']})")
+        self.taskbar = TaskbarList()
         self.hotkey_ok = False
         self.visible = True
         self._cloaked = False
@@ -770,6 +827,7 @@ class CheatSheetApp:
             # of a full Tk repaint (which used to flash white for a moment).
             self._cloaked = True
             self._win32_hidden = False
+            self.taskbar.delete(hwnd)  # tray icon only while hidden: drop the taskbar button
             if was_foreground:
                 self._handoff_focus()
         else:
@@ -781,6 +839,7 @@ class CheatSheetApp:
                 self.root.withdraw()
             self._cloaked = False
             self._win32_hidden = True
+            self.taskbar.delete(hwnd)
         self.visible = False
 
     def show_sheet(self) -> None:
@@ -795,6 +854,7 @@ class CheatSheetApp:
                 self._set_cloaked(False)
                 self._cloaked = False
             self._win32_hidden = False
+            self.taskbar.add(hwnd)  # taskbar button returns with the visible sheet
             user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # TOPMOST, NOSIZE|NOMOVE|NOACTIVATE
             self.root.update_idletasks()
         except Exception:

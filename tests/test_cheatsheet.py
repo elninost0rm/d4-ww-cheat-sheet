@@ -151,13 +151,20 @@ def check_hide_show_is_instant_cloak():
                 app = cheatsheet.CheatSheetApp(root)
                 root.update()
                 assert app._is_showing(), "sheet should start visible"
+                calls = []
+                orig_add, orig_delete = app.taskbar.add, app.taskbar.delete
+                app.taskbar.add = lambda hwnd: (calls.append("add"), orig_add(hwnd))[1]
+                app.taskbar.delete = lambda hwnd: (calls.append("delete"), orig_delete(hwnd))[1]
                 app.hide_sheet()
                 root.update()
                 assert not app._is_showing(), "hidden sheet should not count as showing"
                 assert app._cloaked, "hide should use DWM cloaking so the painted surface survives"
+                assert "delete" in calls, "hiding should remove the taskbar button (tray icon only)"
                 app.show_sheet()
                 root.update()
                 assert app._is_showing() and not app._cloaked, "show should simply uncloak"
+                assert calls[-1] == "add", "showing should bring the taskbar button back"
+                assert app.taskbar.ptr is not None, "ITaskbarList should be available on Windows"
                 app.on_close()
             finally:
                 try:
@@ -176,7 +183,7 @@ def main():
     test("config defaults to F10, anchors to 0,0, and repairs invalid values", check_config_defaults)
     test("tray icon registers on start, follows hotkey changes and stops on close", check_tray_icon)
     test("the window builds 12 cards, stays compact and shows the hotkey button", check_layout_smoke)
-    test("hide/show cloaks the window instead of unmapping it (no white repaint flash)", check_hide_show_is_instant_cloak)
+    test("hide/show cloaks (no white flash) and drops/restores the taskbar button", check_hide_show_is_instant_cloak)
     print(f"\n{passed} checks passed.")
 
 
