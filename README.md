@@ -1,0 +1,124 @@
+# WW Cheat Sheet
+
+A tiny always-on-top **cheat sheet** for the Whirlwind Barbarian (Endgame, Season 16). It shows the
+stat priorities from the Maxroll guide on one compact, colour-coded panel so you can glance at the
+slot you are hovering in Diablo IV instead of alt-tabbing to the guide.
+
+No OCR, no screen capture, no network, no Node, no Tesseract — just the goals, laid out for your
+eyes.
+
+![WW Cheat Sheet layout](docs/screenshot.png)
+
+## How to use it
+
+- Double-click **`WW Cheat Sheet`** on the desktop, or run **`start_cheatsheet.bat`**.
+- It opens in the **top-left of the screen**, pinned above other windows — clear of the lower-right
+  inventory and character panels in Diablo IV.
+- Hover an item in game, look at the matching card, press the hotkey when you are done.
+- **F10** (default, configurable) hides the sheet. Press **F10** again to bring it back. It comes
+  back **without taking focus from the game**, so Diablo IV stays active and your character keeps
+  moving/attacking only as before.
+- **Minimise** it to the taskbar with the normal title-bar button — it keeps running in the
+  background, and F10 still brings it back.
+- **Drag** it by the title bar if you want it somewhere else; the position is remembered.
+- **Close** (X) quits. There is no background process left behind.
+- Click **Hide/Show  F10 ▾** in the top-right of the sheet to pick another key: F6–F11,
+  Ctrl+Alt+D or Ctrl+Shift+D. The choice is saved to `config.json` next to the app.
+
+## What is on the sheet
+
+### Global Stat Priorities (any slot)
+
+Nine character-level targets, in the guide's order:
+
+| # | Priority | Target |
+| --- | --- | --- |
+| 1 | Cooldown Reduction | 60% |
+| 2 | Critical Strike Chance | 100% |
+| 3 | Attack Speed | 67.2%+ |
+| 4 | Maximum Resource | 200+ |
+| 5 | Skill Ranks | 35+ |
+| 6 | Critical Strike Damage Multiplier | as much as possible |
+| 7 | Vulnerable Damage Multiplier | as much as possible |
+| 8 | Physical / All Damage Multiplier | least important |
+| 9 | Strength | 2500+ |
+
+### Per-piece priorities
+
+Each piece on the Equipment tab gets its own colour-coded card. The numbered rows 1–4 are the
+guide's **needed** stats for that slot; `↑` marks the guide's masterwork priority. Rows 5+ are
+secondary/dimmed. `★` is the item's unique effect. `T` is the recommended temper.
+
+| Slot | Guide item | 1–4 (top four) | 5+ / unique | Temper (T) |
+| --- | --- | --- | --- | --- |
+| **Helm** | Tuskhelm of Joritz | Cooldown Reduction ↑, Maximum Resource, Strength, Maximum Life | Unique Effect | Armor |
+| **Chest** | Heavenly Strength | Maximum Resource ↑, Strength, Maximum Life, Armor | — | Maximum Life |
+| **Gloves** | Gohr's Grips | Critical Strike Chance, Vulnerable Damage Mult ↑, Crit Damage Mult, Ranks to Whirlwind | Unique Effect | Critical Strike Damage |
+| **Pants** | Tibault's Will | Strength ↑, Maximum Life, Armor, Fury Regeneration | Physical Resistance, Unique Effect | Maximum Life |
+| **Boots** | Earthstriker's | Strength ↑, Movement Speed, Fury Regeneration, Maximum Life | — | Movement Speed |
+| **Amulet** | Crushing | Cooldown Reduction, Vulnerable Damage Mult ↑, Critical Strike Chance, Crit Damage Mult | Physical Damage Mult, Strength | Cooldown Reduction |
+| **Left Ring** | Warpath | Cooldown Reduction ↑, Vulnerable Damage Mult, Crit Damage Mult, Attack Speed | — | Cooldown Reduction |
+| **Right Ring** | Elemental Fate | Cooldown Reduction ↑, Vulnerable Damage Mult, Crit Damage Mult, Attack Speed | Strength | Cooldown Reduction |
+| **2H Mace** | Channeling | Crit Damage Mult ↑, Weapon Damage, Strength, Maximum Life | — | Critical Strike Chance |
+| **2H Sword** | The Grandfather | Critical Strike Chance ↑, Strength, Maximum Life, Crit Damage Mult | Unique Effect | Critical Strike Chance |
+| **Main Hand** | Ramaladni's | Crit Damage Mult ↑, Maximum Resource, Strength, Maximum Life | Physical Damage Mult, All Damage Mult, Unique Effect | Critical Strike Chance |
+| **Off Hand** | Heavy Hitting | Crit Damage Mult ↑, Strength, Maximum Life, Physical Damage Mult | — | Critical Strike Chance |
+
+The sheet does not print the global list again on each card: **any** of the nine global priorities
+counts anywhere, and the numbered card adds what that slot wants on top (Maximum Life, Armor, Fury
+Regeneration, Movement Speed, Weapon Damage…). That is why Maximum Life — a top-four roll on 8 of
+the 12 pieces — appears on most cards even though it is not a global priority.
+
+### Reading it at a glance
+
+- Each card has its own **accent colour** (left bar, slot name, numbered badges) so you can jump
+  straight to the slot you are hovering: Helm amber, Chest sky, Gloves coral, Pants violet, Boots
+  green, Amulet teal, Left Ring pink, Right Ring orchid, weapons orange/gold.
+- **Bright rows with coloured number badges** = the top four you want on that piece.
+- **Dim grey rows** = listed lower (#5+) or the unique effect — nice to have, not the target.
+- **Amber `T` row** = what to put in the tempered slot.
+- **Purple `MYTHIC #n`** = one of the four Mythic priority items (1 Gohr's, 2 Ramaladni's,
+  3 Tuskhelm, 4 Tibault's).
+
+## Files
+
+| File | Purpose |
+| --- | --- |
+| `cheatsheet.py` | The Tk overlay: layout, global hotkey, hide/show, minimise, config. |
+| `sheet_data.py` | The scraped guide snapshot as plain data: 9 global priorities + 12 Equipment-tab pieces. |
+| `start_cheatsheet.bat` | Double-click launcher (uses `pythonw`, no console window). |
+| `assets/icon.ico` | Window / shortcut icon. |
+| `tests/test_cheatsheet.py` | Data and layout regression checks. |
+| `config.json` | Created at runtime: chosen hotkey and window position. |
+
+Requirements: Python 3.12 with tkinter (bundled on Windows). Nothing else.
+
+### Tests
+
+```powershell
+cd "C:\WW Cheat Sheet"
+python tests/test_cheatsheet.py
+```
+
+Covers the 12 guide pieces, nine global priorities, top-four rows, tempers, Mythic order, the
+cumulative Maximum Life count (8 of 12), per-piece accent colours, config defaults/repair, and a
+layout smoke test (12 cards, 920 px wide, compact height, hotkey button present).
+
+## Data source
+
+- Maxroll: <https://maxroll.gg/d4/build-guides/whirlwind-barbarian-guide>
+- *Whirlwind Barbarian Endgame Build Guide for Diablo IV Season 16 – Tyrael's Gambit* by AoinoMiku,
+  updated 2026-12-30.
+- Taken from the **Equipment → Stat Priorities** section: the nine global priorities, plus each
+  Equipment-tab item's numbered Stat Priority list and its tooltip (the stats the guide's own
+  selected item shows). `sheet_data.py` keeps the labels shortened for the sheet.
+- If Maxroll changes the build, edit `sheet_data.py` (every entry is a plain list of rows, temper
+  label and name) or regenerate it from the updated profile.
+
+## Notes and limits
+
+- The sheet shows the **guide's goals**, not your character. You still compare by eye; it does not
+  read your tooltips or totals.
+- It is pinned on top while visible; if a fullscreen game hides it, use Windowed (Borderless) or
+  make sure the sheet was shown with F10 after the game gained focus.
+- The guide snapshot is frozen to the date above.

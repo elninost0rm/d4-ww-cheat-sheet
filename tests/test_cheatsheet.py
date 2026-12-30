@@ -1,0 +1,125 @@
+"""Regression checks for WW Cheat Sheet.
+
+Run from the project folder with:  python tests/test_cheatsheet.py
+The data checks need no display; the layout smoke test opens a hidden Tk window briefly.
+"""
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import cheatsheet  # noqa: E402
+from sheet_data import DATA  # noqa: E402
+
+passed = 0
+
+
+def test(name, fn):
+    global passed
+    try:
+        fn()
+        passed += 1
+        print("  ok  " + name)
+    except Exception as exc:  # noqa: BLE001
+        print(f"FAIL  {name}\n      {exc}")
+        raise
+
+
+def check_data():
+    items = DATA["items"]
+    priorities = DATA["priorities"]
+    assert len(priorities) == 9, len(priorities)
+    assert [p["rank"] for p in priorities] == list(range(1, 10))
+    assert [p["short"] for p in priorities] == [
+        "Cooldown Reduction", "Crit Chance", "Attack Speed", "Max Resource", "Skill Ranks",
+        "Crit Damage Mult", "Vulnerable Mult", "Phys / All Mult", "Strength",
+    ]
+    assert len(items) == 12, len(items)
+    for it in items:
+        assert it["id"] and it["slot"] and it["name"], it
+        rows = it["rows"]
+        numbered = [r for r in rows if not r.get("unique")]
+        assert [r["rank"] for r in numbered[:4]] == [1, 2, 3, 4], (it["id"], numbered)
+        assert all(r["label"] for r in rows), it["id"]
+        assert it["temper"] and it["temper"]["label"], it["id"]
+    mythics = {it["id"]: it["mythicOrder"] for it in items if it.get("mythicOrder")}
+    assert mythics == {"gohrs": 1, "ramaladni": 2, "tuskhelm": 3, "tibaults": 4}, mythics
+
+
+def check_life_is_shared_across_slots():
+    # Maximum Life is a top-four roll on most guide pieces even though it is not a global priority.
+    life_top4 = []
+    for it in DATA["items"]:
+        for row in it["rows"]:
+            if row["label"] == "Maximum Life" and not row.get("unique") and row["rank"] <= 4:
+                life_top4.append(it["id"])
+    assert len(life_top4) == 8, life_top4
+    assert all("Life" not in p["short"] for p in DATA["priorities"]), "Life is not one of the nine global priorities"
+
+
+def check_accents():
+    for it in DATA["items"]:
+        color = cheatsheet.ACCENTS.get(it["id"])
+        assert color and len(color) == 7 and color.startswith("#"), (it["id"], color)
+    assert len(set(cheatsheet.ACCENTS.values())) == 12, "each piece should have its own accent colour"
+
+
+def check_config_defaults():
+    old = cheatsheet.CONFIG_PATH
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            cheatsheet.CONFIG_PATH = Path(tmp) / "config.json"
+            cfg = cheatsheet.load_config()
+            assert cfg["hotkey"] == "F10", cfg
+            assert cfg["x"] == 12 and cfg["y"] == 12, cfg
+            cfg["hotkey"] = "F8"
+            cfg["x"] = 300
+            cheatsheet.save_config(cfg)
+            again = cheatsheet.load_config()
+            assert again["hotkey"] == "F8" and again["x"] == 300, again
+            (Path(tmp) / "config.json").write_text('{"hotkey": "NotAKey"}', encoding="utf-8")
+            fixed = cheatsheet.load_config()
+            assert fixed["hotkey"] == "F10", fixed
+    finally:
+        cheatsheet.CONFIG_PATH = old
+
+
+def check_layout_smoke():
+    import tkinter as tk
+
+    old = cheatsheet.CONFIG_PATH
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            cheatsheet.CONFIG_PATH = Path(tmp) / "config.json"
+            root = tk.Tk()
+            root.withdraw()
+            try:
+                app = cheatsheet.CheatSheetApp(root)
+                root.update_idletasks()
+                assert len(app.card_frames) == 12, len(app.card_frames)
+                assert app.width == 920, app.width
+                assert 560 <= app.height <= 700, f"sheet height {app.height} should stay compact"
+                assert app.key_btn.cget("text").startswith("Hide/Show  F10"), app.key_btn.cget("text")
+                app.on_close()
+            finally:
+                try:
+                    root.destroy()
+                except Exception:
+                    pass
+    finally:
+        cheatsheet.CONFIG_PATH = old
+
+
+def main():
+    print("WW Cheat Sheet")
+    test("data holds 9 global priorities and 12 guide pieces with top four, unique and temper rows", check_data)
+    test("Maximum Life is a top-four roll on 8 of 12 pieces", check_life_is_shared_across_slots)
+    test("every piece has its own accent colour", check_accents)
+    test("config defaults to F10, top-left, and repairs invalid values", check_config_defaults)
+    test("the window builds 12 cards, stays compact and shows the hotkey button", check_layout_smoke)
+    print(f"\n{passed} checks passed.")
+
+
+if __name__ == "__main__":
+    main()
