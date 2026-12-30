@@ -35,9 +35,14 @@ eyes.
 - **Drag** it by the title bar if you want it somewhere else; the position is remembered from then
   on (delete `config.json` to snap back to 0,0 on the next launch).
 - **Close** (X) quits and removes the tray icon. There is no background process left behind.
-- Click **Hide/Show  F10 ▾** in the top-right of the sheet to pick another key: F6–F11,
-  Ctrl+Alt+D or Ctrl+Shift+D. The choice is saved to `config.json` next to the app and the tray
-  menu label updates to match.
+- Click **Hide/Show  F10 ▾** in the top-right of the sheet to pick another hotkey: F6–F11,
+  **Middle Mouse**, Ctrl+Alt+D or Ctrl+Shift+D. The choice is saved to `config.json` next to the
+  app and the tray menu label updates to match (e.g. `Show / hide sheet (Middle Mouse)`).
+- **Middle Mouse** is registered with a low-level mouse hook (`WH_MOUSE_LL`) rather than a
+  keyboard hotkey, because Windows' `RegisterHotKey` only handles keys. The middle click is
+  **consumed** while it is the active hotkey, so it toggles the sheet instead of also triggering
+  anything in the game or on the desktop. `Hide/Show  Middle Mouse ▾` shows in the header when
+  selected.
 
 ## Why showing it is instant
 
@@ -146,7 +151,10 @@ test (12 cards, 920 px wide, compact height, hotkey button present). The hide/sh
 the window is cloaked (no repaint flash) and that hiding removes the taskbar button
 (`ITaskbarList::DeleteTab`) while showing adds it back. The matched test clicks a card, checks the
 solid green style and white text, toggles it off, and reopens the app to confirm `config.json`
-persists the marked slot.
+persists the marked slot. The Middle Mouse check registers the hook, drives its callback to toggle
+the sheet (asserting the click is consumed and the hook is released), and switches back to F10.
+All window-based tests park the window far off-screen or keep it withdrawn, so running the suite
+never pops anything up.
 
 ## Data source
 

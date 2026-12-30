@@ -280,6 +280,58 @@ def check_masterwork_markers():
         cheatsheet.CONFIG_PATH = old
 
 
+def check_mouse3_hotkey():
+    import json
+    import time
+
+    old = cheatsheet.CONFIG_PATH
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.json"
+            cheatsheet.CONFIG_PATH = cfg_path
+            assert "Mouse3" in cheatsheet.HOTKEYS, "middle mouse must be a hotkey option"
+            assert cheatsheet.hotkey_display("Mouse3") == "Middle Mouse"
+            root, app = make_offscreen_app()
+            try:
+                def wait_for(pred, timeout=4.0):
+                    end = time.time() + timeout
+                    while time.time() < end:
+                        root.update()
+                        time.sleep(0.01)
+                        if pred():
+                            return True
+                    return False
+
+                app.change_hotkey("Mouse3")
+                assert wait_for(lambda: app.hotkey_ok and app.hotkeys._mouse_proc is not None), \
+                    "the WH_MOUSE_LL hook should register"
+                assert app.cfg["hotkey"] == "Mouse3"
+                assert "Middle Mouse" in app.key_btn.cget("text")
+                assert "Middle Mouse" in app.tray.toggle_label and "Middle Mouse" in app.tray.tooltip
+                assert json.loads(cfg_path.read_text(encoding="utf-8"))["hotkey"] == "Mouse3"
+                # Drive the hook callback directly (no synthetic global mouse input): a middle
+                # button press (WM_MBUTTONDOWN) is swallowed and toggles the sheet.
+                showing = app._is_showing()
+                assert app.hotkeys._mouse_proc(0, 0x0207, 0) == 1, "the middle click should be consumed"
+                assert wait_for(lambda: app._is_showing() != showing), "middle click should hide/show the sheet"
+                showing = app._is_showing()
+                app.hotkeys._mouse_proc(0, 0x0207, 0)
+                assert wait_for(lambda: app._is_showing() != showing), "second middle click should toggle back"
+                # Non-middle mouse messages pass through untouched (CallNextHookEx result).
+                assert app.hotkeys._mouse_proc(0, 0x0200, 0) == 0, "other mouse messages pass through"
+                app.change_hotkey("F10")
+                assert wait_for(lambda: app.hotkey_ok), "keyboard hotkey should register again"
+                assert app.hotkeys._mouse_proc is None, "mouse hook should be released"
+                app.on_close()
+            finally:
+                try:
+                    root.destroy()
+                except Exception:
+                    pass
+    finally:
+        cheatsheet.CONFIG_PATH = old
+
+
 def main():
     print("WW Cheat Sheet")
     test("data holds 9 global priorities and 12 guide pieces with top four, unique and temper rows", check_data)
@@ -291,6 +343,7 @@ def main():
     test("hide/show cloaks (no white flash) and drops/restores the taskbar button", check_hide_show_is_instant_cloak)
     test("clicking a card marks it matched (solid green), toggles off, and persists in config", check_matched_toggle_and_persistence)
     test("every card has one boxed M masterwork marker next to its stat (no far-right arrows)", check_masterwork_markers)
+    test("middle mouse is a hotkey option: low-level hook toggles, consumes the click, releases cleanly", check_mouse3_hotkey)
     print(f"\n{passed} checks passed.")
 
 

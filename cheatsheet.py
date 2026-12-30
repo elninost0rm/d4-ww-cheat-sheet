@@ -37,11 +37,20 @@ HOTKEYS = {
     "F9": (0x78, 0),
     "F10": (0x79, 0),
     "F11": (0x7A, 0),
+    "Mouse3": None,  # middle mouse button, handled by a low-level mouse hook instead of RegisterHotKey
     "Ctrl+Alt+D": (0x44, 0x0001 | 0x0002),
     "Ctrl+Shift+D": (0x44, 0x0002 | 0x0004),
 }
+HOTKEY_LABELS = {"Mouse3": "Middle Mouse"}
+
+
+def hotkey_display(name: str) -> str:
+    return HOTKEY_LABELS.get(name, name)
+
+
 TK_BINDS = {
     "F6": "<F6>", "F7": "<F7>", "F8": "<F8>", "F9": "<F9>", "F10": "<F10>", "F11": "<F11>",
+    "Mouse3": "<Button-2>",
     "Ctrl+Alt+D": "<Control-Alt-d>",
     "Ctrl+Shift+D": "<Control-Shift-d>",
 }
@@ -142,6 +151,7 @@ class HotkeyManager:
         self.thread: threading.Thread | None = None
         self.thread_id: int | None = None
         self.current: str | None = None
+        self._mouse_proc = None
 
     def register(self, name: str) -> None:
         self.unregister()
@@ -163,6 +173,9 @@ class HotkeyManager:
         self.thread = None
 
     def _run(self, name: str) -> None:
+        if HOTKEYS[name] is None:
+            self._run_mouse(name)
+            return
         vk, mods = HOTKEYS[name]
         user32 = ctypes.windll.user32
         kernel32 = ctypes.windll.kernel32
@@ -182,6 +195,51 @@ class HotkeyManager:
             self.thread_id = None
 
 
+
+
+    def _run_mouse(self, name: str) -> None:
+        """Middle-mouse hotkey: a WH_MOUSE_LL hook on its own message loop.
+
+        RegisterHotKey only handles keys, so a low-level mouse hook is used instead. The hook
+        posts the same ("hotkey", name) event the keyboard hotkey does and swallows the middle
+        click so it cannot also trigger a game/desktop action.
+        """
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        self.thread_id = kernel32.GetCurrentThreadId()
+        hook_proc_type = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+        user32.SetWindowsHookExW.argtypes = [ctypes.c_int, hook_proc_type, wintypes.HINSTANCE, wintypes.DWORD]
+        user32.SetWindowsHookExW.restype = wintypes.HANDLE
+        user32.CallNextHookEx.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]
+        user32.CallNextHookEx.restype = ctypes.c_ssize_t
+        user32.UnhookWindowsHookEx.argtypes = [wintypes.HANDLE]
+        user32.UnhookWindowsHookEx.restype = wintypes.BOOL
+
+        def proc(code, wparam, lparam):
+            if code >= 0 and wparam == 0x0207:  # WM_MBUTTONDOWN: middle button pressed
+                self.events.put(("hotkey", name))
+                return 1  # consume the click; it is the hotkey, not a game/desktop click
+            return user32.CallNextHookEx(None, code, wparam, lparam)
+
+        self._mouse_proc = hook_proc_type(proc)
+        kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+        kernel32.GetModuleHandleW.restype = ctypes.c_void_p
+        hinst = kernel32.GetModuleHandleW(None)
+        hook = user32.SetWindowsHookExW(14, self._mouse_proc, hinst, 0)  # WH_MOUSE_LL
+        ok = bool(hook)
+        self.events.put(("hotkey_reg", (name, ok)))
+        if not ok:
+            self.thread_id = None
+            self._mouse_proc = None
+            return
+        msg = wintypes.MSG()
+        try:
+            while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                pass  # the hook callback runs while this thread pumps window messages
+        finally:
+            user32.UnhookWindowsHookEx(hook)
+            self._mouse_proc = None
+            self.thread_id = None
 
 
 # ----------------------------------------------------------------------------- system tray
@@ -461,8 +519,8 @@ class CheatSheetApp:
         self.events: queue.Queue = queue.Queue()
         self.hotkeys = HotkeyManager(self.events)
         self.tray = TrayIcon(self.events, ICON_PATH,
-                             f"WW Cheat Sheet — {self.cfg['hotkey']} shows / hides the sheet",
-                             f"Show / hide sheet  ({self.cfg['hotkey']})")
+                             f"WW Cheat Sheet — {hotkey_display(self.cfg['hotkey'])} shows / hides the sheet",
+                             f"Show / hide sheet  ({hotkey_display(self.cfg['hotkey'])})")
         self.taskbar = TaskbarList()
         self.hotkey_ok = False
         self.visible = True
@@ -559,7 +617,7 @@ class CheatSheetApp:
         tk.Label(left, text=f"   {DATA.get('title', 'Whirlwind')} · {DATA.get('variant', 'Endgame')} · {DATA.get('season', '')}",
                  bg=BG, fg=MUTED, font=(F_UI, 8)).pack(side="left", pady=(4, 0))
         self.key_btn = tk.Button(
-            hdr, text=f"Hide/Show  {self.cfg['hotkey']}  ▾", command=self._open_hotkey_menu,
+            hdr, text=f"Hide/Show  {hotkey_display(self.cfg['hotkey'])}  ▾", command=self._open_hotkey_menu,
             bg=HEAD, fg=GOLD, activebackground=CARD_BORDER, activeforeground=GOLD_BRIGHT,
             relief="flat", bd=0, highlightthickness=1, highlightbackground=CARD_BORDER,
             padx=9, pady=3, cursor="hand2", font=(F_BOLD, 8),
@@ -758,7 +816,7 @@ class CheatSheetApp:
         self._update_status()
 
     def _update_status(self) -> None:
-        hk = self.cfg.get("hotkey", "F10")
+        hk = hotkey_display(self.cfg.get("hotkey", "F10"))
         if self.hotkey_ok:
             self.status.configure(text=f"{hk} show/hide  ·  click a card to mark it matched  ·  — minimize to taskbar",
                                   fg=FAINT)
@@ -783,7 +841,7 @@ class CheatSheetApp:
                        activeforeground=GOLD_BRIGHT, bd=1, relief="solid", font=(F_UI, 9))
         var = tk.StringVar(value=self.cfg.get("hotkey"))
         for name in HOTKEYS:
-            label = name + ("   (current)" if name == self.cfg.get("hotkey") else "")
+            label = hotkey_display(name) + ("   (current)" if name == self.cfg.get("hotkey") else "")
             menu.add_radiobutton(label=label, variable=var, value=name,
                                  command=lambda n=name: self.change_hotkey(n))
         menu.tk_popup(self.key_btn.winfo_rootx(), self.key_btn.winfo_rooty() + self.key_btn.winfo_height())
@@ -793,9 +851,10 @@ class CheatSheetApp:
             return
         self.cfg["hotkey"] = name
         save_config(self.cfg)
-        self.key_btn.configure(text=f"Hide/Show  {name}  ▾")
-        self.tray.toggle_label = f"Show / hide sheet  ({name})"
-        self.tray.tooltip = f"WW Cheat Sheet — {name} shows / hides the sheet"
+        disp = hotkey_display(name)
+        self.key_btn.configure(text=f"Hide/Show  {disp}  ▾")
+        self.tray.toggle_label = f"Show / hide sheet  ({disp})"
+        self.tray.tooltip = f"WW Cheat Sheet — {disp} shows / hides the sheet"
         self.hotkeys.register(name)
         self._update_status()
 
