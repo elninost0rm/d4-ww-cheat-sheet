@@ -73,14 +73,17 @@ def check_config_defaults():
             cfg = cheatsheet.load_config()
             assert cfg["hotkey"] == "F10", cfg
             assert cfg["x"] == 0 and cfg["y"] == 0, "the sheet should anchor to the top-left corner on launch"
+            assert cfg["matched"] == [], cfg
             cfg["hotkey"] = "F8"
             cfg["x"] = 300
             cheatsheet.save_config(cfg)
             again = cheatsheet.load_config()
             assert again["hotkey"] == "F8" and again["x"] == 300, again
-            (Path(tmp) / "config.json").write_text('{"hotkey": "NotAKey"}', encoding="utf-8")
+            matched_cfg = cheatsheet.load_config()
+            assert matched_cfg["matched"] == [], matched_cfg
+            (Path(tmp) / "config.json").write_text('{"hotkey": "NotAKey", "matched": "nope"}', encoding="utf-8")
             fixed = cheatsheet.load_config()
-            assert fixed["hotkey"] == "F10", fixed
+            assert fixed["hotkey"] == "F10" and fixed["matched"] == [], fixed
     finally:
         cheatsheet.CONFIG_PATH = old
 
@@ -175,6 +178,60 @@ def check_hide_show_is_instant_cloak():
         cheatsheet.CONFIG_PATH = old
 
 
+def check_matched_toggle_and_persistence():
+    import json
+    import tkinter as tk
+
+    old = cheatsheet.CONFIG_PATH
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.json"
+            cheatsheet.CONFIG_PATH = cfg_path
+            root = tk.Tk()
+            try:
+                app = cheatsheet.CheatSheetApp(root)
+                root.update()
+                # A real click on a label inside the Gloves card marks the card matched.
+                label = next(w for w, n, d in app._card_style["gohrs"]
+                             if isinstance(w, tk.Label) and w.cget("text") == "Critical Strike Chance")
+                label.event_generate("<Button-1>")
+                root.update()
+                assert app.matched == {"gohrs"}, app.matched
+                outer = app.card_frames[2]
+                assert outer.cget("bg") == cheatsheet.MATCH_BG, outer.cget("bg")
+                assert label.cget("fg") == cheatsheet.MATCH_TEXT, label.cget("fg")
+                saved = json.loads(cfg_path.read_text(encoding="utf-8"))
+                assert saved["matched"] == ["gohrs"], saved
+                app.toggle_matched("tuskhelm")
+                root.update()
+                app.toggle_matched("gohrs")  # clicking again clears it
+                root.update()
+                assert app.matched == {"tuskhelm"}, app.matched
+                assert app.card_frames[2].cget("bg") == cheatsheet.CARD, "cleared card returns to the dark style"
+                app.on_close()
+            finally:
+                try:
+                    root.destroy()
+                except Exception:
+                    pass
+            # Reopen the app on the same config: the matched slot persists and is drawn green.
+            root2 = tk.Tk()
+            try:
+                app2 = cheatsheet.CheatSheetApp(root2)
+                root2.update()
+                assert app2.matched == {"tuskhelm"}, app2.matched
+                first_card = app2.card_frames[0]
+                assert first_card.cget("bg") == cheatsheet.MATCH_BG, "restored card should start matched"
+                app2.on_close()
+            finally:
+                try:
+                    root2.destroy()
+                except Exception:
+                    pass
+    finally:
+        cheatsheet.CONFIG_PATH = old
+
+
 def main():
     print("WW Cheat Sheet")
     test("data holds 9 global priorities and 12 guide pieces with top four, unique and temper rows", check_data)
@@ -184,6 +241,7 @@ def main():
     test("tray icon registers on start, follows hotkey changes and stops on close", check_tray_icon)
     test("the window builds 12 cards, stays compact and shows the hotkey button", check_layout_smoke)
     test("hide/show cloaks (no white flash) and drops/restores the taskbar button", check_hide_show_is_instant_cloak)
+    test("clicking a card marks it matched (solid green), toggles off, and persists in config", check_matched_toggle_and_persistence)
     print(f"\n{passed} checks passed.")
 
 

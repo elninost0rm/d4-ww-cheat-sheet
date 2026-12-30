@@ -15,6 +15,10 @@ eyes.
 - It opens anchored at **0,0 — the very top-left corner of the screen**, pinned above other
   windows, clear of the lower-right inventory and character panels in Diablo IV.
 - Hover an item in game, look at the matching card, press the hotkey when you are done.
+- **Click a card** when your equipped item in that slot already has every recommendation shown —
+  the whole card turns **solid green with white text** so you know at a glance that slot is done
+  and you are only hunting bigger rolls / greater affixes. Click it again to clear the mark. The
+  marked slots are saved to `config.json` (`"matched": [...]`) and come back on the next launch.
 - **F10** (default, configurable) hides the sheet. Press **F10** again to bring it back. It comes
   back **without taking focus from the game**, so Diablo IV stays active and your character keeps
   moving/attacking only as before.
@@ -106,6 +110,10 @@ the 12 pieces — appears on most cards even though it is not a global priority.
 - **Amber `T` row** = what to put in the tempered slot.
 - **Purple `MYTHIC #n`** = one of the four Mythic priority items (1 Gohr's, 2 Ramaladni's,
   3 Tuskhelm, 4 Tibault's).
+- **Solid green card with white text** = you clicked it, meaning that slot is matched/done; you
+  are only looking for better numbers or greater affixes there. Click again to return it to normal.
+- **A hand cursor** over every card shows it is clickable. The footer legend (`✓ = matched`)
+  reminds you what the green means.
 
 ## Files
 
@@ -116,7 +124,7 @@ the 12 pieces — appears on most cards even though it is not a global priority.
 | `start_cheatsheet.bat` | Double-click launcher (uses `pythonw`, no console window). |
 | `assets/icon.ico` | Window / shortcut icon. |
 | `tests/test_cheatsheet.py` | Data and layout regression checks. |
-| `config.json` | Created at runtime: chosen hotkey and window position. |
+| `config.json` | Created at runtime: chosen hotkey, window position and the `matched` slot ids. |
 
 Requirements: Python 3.12 with tkinter (bundled on Windows). Nothing else.
 
@@ -132,7 +140,9 @@ cumulative Maximum Life count (8 of 12), per-piece accent colours, config defaul
 at 0,0) and repair, tray icon registration / hotkey label sync / clean stop, and a layout smoke
 test (12 cards, 920 px wide, compact height, hotkey button present). The hide/show check asserts
 the window is cloaked (no repaint flash) and that hiding removes the taskbar button
-(`ITaskbarList::DeleteTab`) while showing adds it back.
+(`ITaskbarList::DeleteTab`) while showing adds it back. The matched test clicks a card, checks the
+solid green style and white text, toggles it off, and reopens the app to confirm `config.json`
+persists the marked slot.
 
 ## Data source
 

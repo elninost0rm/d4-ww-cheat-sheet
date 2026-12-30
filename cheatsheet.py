@@ -45,7 +45,7 @@ TK_BINDS = {
     "Ctrl+Alt+D": "<Control-Alt-d>",
     "Ctrl+Shift+D": "<Control-Shift-d>",
 }
-DEFAULT_CONFIG = {"hotkey": "F10", "x": 0, "y": 0}
+DEFAULT_CONFIG = {"hotkey": "F10", "x": 0, "y": 0, "matched": []}
 
 # ----------------------------------------------------------------------------- palette
 BG = "#0c0a08"
@@ -65,6 +65,15 @@ PURPLE_BG = "#241b2d"
 BLUE = "#8ec9ef"
 BLUE_BG = "#13212b"
 BADGE_DIM = "#241c16"
+
+# "Matched / done" state: a solid green card with pure white text so a slot you are finished with
+# is unmistakable at a glance.
+MATCH_BG = "#1e7f45"
+MATCH_BORDER = "#63d68c"
+MATCH_STRIPE = "#a7f7c2"
+MATCH_BADGE = "#0d4425"
+MATCH_BADGE_DIM = "#176237"
+MATCH_TEXT = "#ffffff"
 
 F_UI = "Segoe UI"
 F_BOLD = "Segoe UI Semibold"
@@ -111,6 +120,9 @@ def load_config() -> dict:
             cfg[key] = int(cfg[key])
         except Exception:
             cfg[key] = DEFAULT_CONFIG[key]
+    if not isinstance(cfg.get("matched"), list):
+        cfg["matched"] = []
+    cfg["matched"] = [x for x in cfg["matched"] if isinstance(x, str)]
     return cfg
 
 
@@ -453,6 +465,10 @@ class CheatSheetApp:
         self._win32_hidden = False
         self.width = 920
         self.card_frames: list[tk.Frame] = []
+        known_ids = {it.get("id") for it in DATA.get("items") or []}
+        self.matched = {x for x in self.cfg.get("matched") or [] if x in known_ids}
+        self._card_style: dict[str, list] = {}
+        self._current_card: str | None = None
 
         self._setup_window()
         self._build()
@@ -601,24 +617,52 @@ class CheatSheetApp:
                 if item_id in items:
                     self._card(col, items[item_id])
 
+    def _reg(self, widget, normal: dict, done: dict):
+        """Remember a card widget's normal and matched colours and make it clickable."""
+        try:
+            widget.configure(**normal)
+        except Exception:
+            pass
+        if self._current_card is not None:
+            self._card_style[self._current_card].append((widget, normal, done))
+            widget.bind("<Button-1>", lambda _e, i=self._current_card: self.toggle_matched(i))
+        try:
+            widget.configure(cursor="hand2")
+        except Exception:
+            pass
+        return widget
+
     def _card(self, parent: tk.Frame, item: dict) -> None:
-        accent = ACCENTS.get(item.get("id"), GOLD)
+        iid = item.get("id")
+        accent = ACCENTS.get(iid, GOLD)
+        self._current_card = iid
+        self._card_style[iid] = []
         outer = tk.Frame(parent, bg=CARD, highlightbackground=CARD_BORDER, highlightthickness=1)
         outer.pack(fill="x", pady=(0, 5))
         self.card_frames.append(outer)
-        tk.Frame(outer, bg=accent, width=4).pack(side="left", fill="y")
+        self._reg(outer, {"bg": CARD, "highlightbackground": CARD_BORDER},
+                         {"bg": MATCH_BG, "highlightbackground": MATCH_BORDER})
+        stripe = tk.Frame(outer, bg=accent, width=4)
+        stripe.pack(side="left", fill="y")
+        self._reg(stripe, {"bg": accent}, {"bg": MATCH_STRIPE})
         body = tk.Frame(outer, bg=CARD)
         body.pack(side="left", fill="x", expand=True, padx=(7, 7), pady=(3, 4))
+        self._reg(body, {"bg": CARD}, {"bg": MATCH_BG})
 
         head = tk.Frame(body, bg=CARD)
         head.pack(fill="x", pady=(0, 1))
-        tk.Label(head, text=item.get("slot", ""), bg=CARD, fg=accent, font=(F_BOLD, 9),
-                 bd=0, pady=0, highlightthickness=0).pack(side="left")
-        tk.Label(head, text="  " + item.get("name", ""), bg=CARD, fg=FAINT, font=(F_UI, 8),
-                 bd=0, pady=0).pack(side="left")
+        self._reg(head, {"bg": CARD}, {"bg": MATCH_BG})
+        slot_lbl = tk.Label(head, text=item.get("slot", ""), font=(F_BOLD, 9),
+                            bd=0, pady=0, highlightthickness=0)
+        slot_lbl.pack(side="left")
+        self._reg(slot_lbl, {"bg": CARD, "fg": accent}, {"bg": MATCH_BG, "fg": MATCH_TEXT})
+        name_lbl = tk.Label(head, text="  " + item.get("name", ""), font=(F_UI, 8), bd=0, pady=0)
+        name_lbl.pack(side="left")
+        self._reg(name_lbl, {"bg": CARD, "fg": FAINT}, {"bg": MATCH_BG, "fg": MATCH_TEXT})
         if item.get("mythicOrder"):
-            tk.Label(head, text=f"MYTHIC #{item['mythicOrder']}", bg=PURPLE_BG, fg=PURPLE,
-                     font=(F_BOLD, 7), padx=4, pady=0, bd=0).pack(side="right")
+            myth = tk.Label(head, text=f"MYTHIC #{item['mythicOrder']}", font=(F_BOLD, 7), padx=4, pady=0, bd=0)
+            myth.pack(side="right")
+            self._reg(myth, {"bg": PURPLE_BG, "fg": PURPLE}, {"bg": MATCH_BADGE, "fg": MATCH_TEXT})
 
         for row in item.get("rows") or []:
             self._row(body, row, accent)
@@ -627,10 +671,19 @@ class CheatSheetApp:
         if temper:
             trow = tk.Frame(body, bg=CARD)
             trow.pack(fill="x", pady=(2, 0))
-            tk.Label(trow, text="T", bg="#2a1f10", fg=AMBER, font=(F_BOLD, 7), width=2,
-                     bd=0, pady=0, highlightthickness=0).pack(side="left")
-            tk.Label(trow, text=f"Temper: {temper.get('label', '')}", bg=CARD, fg=AMBER,
-                     font=(F_UI, 8), anchor="w", bd=0, pady=0).pack(side="left", padx=(6, 0))
+            self._reg(trow, {"bg": CARD}, {"bg": MATCH_BG})
+            tbadge = tk.Label(trow, text="T", font=(F_BOLD, 7), width=2,
+                              bd=0, pady=0, highlightthickness=0)
+            tbadge.pack(side="left")
+            self._reg(tbadge, {"bg": "#2a1f10", "fg": AMBER}, {"bg": MATCH_BADGE, "fg": MATCH_TEXT})
+            tlabel = tk.Label(trow, text=f"Temper: {temper.get('label', '')}", font=(F_UI, 8),
+                              anchor="w", bd=0, pady=0)
+            tlabel.pack(side="left", padx=(6, 0))
+            self._reg(tlabel, {"bg": CARD, "fg": AMBER}, {"bg": MATCH_BG, "fg": MATCH_TEXT})
+
+        self._current_card = None
+        if iid in self.matched:
+            self._apply_matched(iid, True)
 
     def _row(self, parent: tk.Frame, row: dict, accent: str) -> None:
         unique = bool(row.get("unique"))
@@ -638,39 +691,66 @@ class CheatSheetApp:
         top4 = isinstance(rank, int) and rank <= 4 and not unique
         r = tk.Frame(parent, bg=CARD)
         r.pack(fill="x")
+        self._reg(r, {"bg": CARD}, {"bg": MATCH_BG})
         if unique:
             badge, bfg, bbg = "★", PURPLE, PURPLE_BG
         elif top4:
             badge, bfg, bbg = str(rank), "#0c0a08", accent
         else:
             badge, bfg, bbg = str(rank), FAINT, BADGE_DIM
-        tk.Label(r, text=badge, bg=bbg, fg=bfg, font=(F_BOLD, 7), width=2,
-                 bd=0, pady=0, highlightthickness=0).pack(side="left")
+        badge_lbl = tk.Label(r, text=badge, font=(F_BOLD, 7), width=2,
+                             bd=0, pady=0, highlightthickness=0)
+        badge_lbl.pack(side="left")
+        self._reg(badge_lbl, {"bg": bbg, "fg": bfg},
+                  {"bg": MATCH_BADGE if (top4 or unique) else MATCH_BADGE_DIM, "fg": MATCH_TEXT})
         if top4:
             label_fg = TEXT
         elif unique:
             label_fg = PURPLE
         else:
             label_fg = MUTED
-        tk.Label(r, text=row.get("label", ""), bg=CARD, fg=label_fg, font=(F_UI, 8), anchor="w",
-                 bd=0, pady=0).pack(side="left", padx=(6, 0))
+        label = tk.Label(r, text=row.get("label", ""), font=(F_UI, 8), anchor="w",
+                         bd=0, pady=0)
+        label.pack(side="left", padx=(6, 0))
+        self._reg(label, {"bg": CARD, "fg": label_fg}, {"bg": MATCH_BG, "fg": MATCH_TEXT})
         if row.get("mw"):
-            tk.Label(r, text="↑", bg=CARD, fg=accent if top4 else MUTED, font=(F_BOLD, 8),
-                     bd=0, pady=0).pack(side="right", padx=(0, 2))
+            mw = tk.Label(r, text="↑", font=(F_BOLD, 8), bd=0, pady=0)
+            mw.pack(side="right", padx=(0, 2))
+            self._reg(mw, {"bg": CARD, "fg": accent if top4 else MUTED}, {"bg": MATCH_BG, "fg": MATCH_TEXT})
+
+    def _apply_matched(self, iid: str, on: bool) -> None:
+        for widget, normal, done in self._card_style.get(iid, []):
+            try:
+                widget.configure(**(done if on else normal))
+            except Exception:
+                pass
+
+    def toggle_matched(self, iid: str) -> None:
+        """Click a card: mark that slot as matching every recommendation (persisted), or clear it."""
+        if iid not in self._card_style:
+            return
+        on = iid not in self.matched
+        if on:
+            self.matched.add(iid)
+        else:
+            self.matched.discard(iid)
+        self.cfg["matched"] = sorted(self.matched)
+        save_config(self.cfg)
+        self._apply_matched(iid, on)
 
     def _build_footer(self) -> None:
         foot = tk.Frame(self.outer, bg=BG)
         foot.pack(fill="x", pady=(3, 0))
         self.status = tk.Label(foot, text="", bg=BG, fg=FAINT, font=(F_UI, 8), anchor="w")
         self.status.pack(side="left")
-        tk.Label(foot, text="↑ masterwork priority   ·   ★ unique effect   ·   T temper target",
+        tk.Label(foot, text="✓ = matched  ·  ↑ masterwork  ·  ★ unique  ·  T temper",
                  bg=BG, fg=FAINT, font=(F_UI, 8)).pack(side="right")
         self._update_status()
 
     def _update_status(self) -> None:
         hk = self.cfg.get("hotkey", "F10")
         if self.hotkey_ok:
-            self.status.configure(text=f"{hk} hides / shows this sheet without leaving the game   ·   — minimizes to taskbar",
+            self.status.configure(text=f"{hk} show/hide  ·  click a card to mark it matched  ·  — minimize to taskbar",
                                   fg=FAINT)
         else:
             self.status.configure(text=f"{hk} is busy in another app — click the key button to pick another",
